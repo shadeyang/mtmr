@@ -1,4 +1,4 @@
-# 我的 TouchBar，我做主。 [![GitHub release](https://img.shields.io/github/release/toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/releases) [![license](https://img.shields.io/github/license/Toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/blob/master/LICENSE) ![minimal system requirements](https://img.shields.io/badge/required-macOS%2010.12.2-blue.svg) ![travis](https://travis-ci.org/Toxblh/MTMR.svg?branch=master)
+# 我的 TouchBar，我做主。 [![GitHub release](https://img.shields.io/github/release/toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/releases) [![license](https://img.shields.io/github/license/Toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/blob/master/LICENSE) ![minimal system requirements](https://img.shields.io/badge/required-macOS%2012-blue.svg) ![travis](https://travis-ci.org/Toxblh/MTMR.svg?branch=master)
 
 **[English](README.md) | [简体中文](README.zh-CN.md)**
 
@@ -65,6 +65,7 @@ _一款为 MacBook Pro 定制的 TouchBar 应用_
 
 - 从 GitHub 下载最新的 [release](https://github.com/Toxblh/MTMR/releases)（.dmg）
 - 或者用 Homebrew：`brew install --cask mtmr`
+- 需要 macOS 12 或更高版本。本应用是通用二进制（universal binary），在 Apple Silicon（M1 及以后）上原生运行，带 Touch Bar 的 Intel MacBook Pro 上同样适用。
 - [Dario Prski](https://medium.com/@urdigitalpulse) 在 medium 上写了一篇[很棒的文章](https://medium.com/@urdigitalpulse/customise-your-macbook-pro-touch-bar-966998e606b5)，更详细地讲了怎么装 MTMR
 
 **首次安装**时，需要在「辅助功能」里给 MTMR 授权，否则 <kbd>Esc</kbd>、<kbd>音量</kbd>、<kbd>亮度</kbd> 这类系统按键不会生效。
@@ -87,7 +88,16 @@ _一款为 MacBook Pro 定制的 TouchBar 应用_
 
 ## 自定义
 
-MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
+点击菜单栏的 MTMR 图标，选择 **Customize Touch Bar…**（<kbd>⌘</kbd><kbd>,</kbd>），
+弹出的窗口里是 TouchBar 的实时预览。你可以从可搜索的组件目录里添加条目，拖动调整顺序，
+在左侧 / 中间 / 右侧三个区域之间移动，并编辑标题、图片、宽度、颜色、组件设置与点击动作。
+**保存**（<kbd>⌘</kbd><kbd>S</kbd>）会立刻更新 TouchBar；编辑器会先用应用自己的解析器校验
+预设，因此不会写出 MTMR 解析不了的配置。
+
+MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。下文描述的就是这个
+JSON 格式，它仍然支持手工编辑：菜单里的 **Edit Preset File…**，或编辑器的 *Advanced*
+区域都可以打开。从编辑器保存写出的仍是纯 JSON；如果你的文件里有注释，会先备份一次到
+`items.backup.json`。
 
 预装的配置内容大致如此，多半不是你想要的，建议改成：
 
@@ -119,9 +129,15 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
 - nightShift
 - dnd（请勿打扰）
 - darkMode
+- sidecar（把 iPad 当外接显示器用）
+- eject（推出外置硬盘）
+- bluetoothBattery（鼠标、键盘等蓝牙设备的电量）
+- airpodsBattery（AirPods 左右耳机与充电盒三合一）
 - pomodoro
 - network
 - upnext（日历事件）
+- codexToday（TokenTracker 风格的用量轮播与可交互的 Clawd 形象）
+- codexQuota（Codex 剩余额度与下次重置时间）
 
 > 媒体按键
 
@@ -139,6 +155,30 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
 - staticButton
 - appleScriptTitledButton
 - shellScriptTitledButton
+
+### Codex 预设
+
+`Resources/CodexPreset.json` 提供了一套为 Codex 桌面版打造的原生风格 TouchBar。
+它用 `matchAppId` 限定作用范围，切换到别的应用时 MTMR 会自动让位，系统 TouchBar 恢复。
+
+该预设包含 SF Symbol 图标按钮与快捷键组合、一个可动可交互的 Clawd 用量组件，以及一个
+按额度着色的 Codex 额度条。用量组件对标 TokenTracker 的榜首同伴：点击它的气泡可以在
+今天、7 天、30 天用量、活跃天数、对话数、额度状态与人格化文案之间循环切换，Clawd 则会
+在 20 种官方 TokenTracker 状态与 5 种物理点击反应之间轮换，其中包括巫师造型与法杖、
+抛球、打字、ultrathink、过热、睡眠/唤醒以及各系列的 mini 变体。TokenTracker 在运行时
+会优先使用它只读的 localhost API，之后才回退到本地的 `~/.codex/sessions` 日志。额度
+组件每 10 秒与本地已认证的 `codex app-server` 完成必要的两阶段握手；拿不到实时额度数据
+时显示「不可用」状态，而不是拿陈旧的会话日志瞎猜。MTMR 不会外传任何用量数据。
+
+安装方式：
+
+```sh
+cp Resources/CodexPreset.json ~/Library/Application\ Support/MTMR/items.json
+```
+
+快捷键按钮需要辅助功能权限。任何图片来源都可以用 `systemName` 渲染 SF Symbol，
+`keyCombo` 接受一个虚拟 `keycode`，外加 `modifiers` 数组里的 `command`、`option`、
+`control`、`shift`。
 
 ## 手势
 
@@ -169,6 +209,11 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
 
 - brightness
 - volume
+- keyboardBrightness（键盘背光）
+
+```js
+{ "type": "keyboardBrightness", "refreshInterval": 0.5 } // refreshInterval 可选，默认 0.5 秒
+```
 
 ### 也可以用这些类型做自定义按钮
 
@@ -258,12 +303,17 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
 
 ## 分组
 
+> 分组是一个按钮，点开后会打开一条带自己条目的子栏。默认显示它的 `title`，样式是浅色按钮。
+> 加上 `"style": "icon"` 则只显示图标且没有边框，跟其它图标按钮一样：用它的 `image`，
+> 没给就用文件夹图标。点击分组条目旁边的空白处可以关闭这个分组。
+
 ```js
 {
   "type": "group",
   "align": "center",
   "bordered": true,
   "title": "stats",
+  "style": "text", // 可选："text"（默认）或 "icon"
   "items": [
     { "type": "play" },
     { "type": "mute" },
@@ -272,7 +322,7 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
 }
 ```
 
-关闭一个分组，用这个按钮：
+分组也可以用这个按钮关闭：
 
 ```
 {
@@ -324,7 +374,7 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
   "type": "weather",
   "refreshInterval": 600, // 单位：秒
   "units": "metric", // 或者 imperial
-  "icon_type": "text", // 或者 images
+  "icon_type": "text", // 或者 images；两者都显示描边天气图标，这里只决定图标缺失时用文字字形还是 emoji
   "api_key": "" // 在 openweather 上获取 key
 ```
 
@@ -385,6 +435,64 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
   "type": "network",
   "flip": true,
   "units": "dynamic" // 或者 B/s、KB/s、MB/s、GB/s
+},
+```
+
+#### `sidecar`
+
+> 把 iPad 作为外接显示器连接（Sidecar），已连接时则断开。图标显示当前状态，没有可用的
+> iPad 时是暗的。iPad 需要满足 Apple 的 Sidecar 要求（同一个 Apple ID，打开蓝牙、Wi-Fi
+> 与接力，或用 USB 线连接）。
+
+```js
+{
+  "type": "sidecar",
+  "deviceName": "My iPad" // 可选：只有多台 iPad 时才需要，填控制中心里显示的名字
+},
+```
+
+#### `eject`
+
+> 推出所选的外置硬盘、磁盘映像与网络共享，各按其类型分别处理：硬盘是推出，磁盘映像是
+> 卸载，共享是断开挂载。如果只选了某个硬盘或映像的一部分卷，就只卸载这些卷，硬盘本身
+> 保持挂载。存放在所选硬盘上的磁盘映像会先被推出，即使它不在列表里 —— 映像还挂着的时候
+> macOS 不允许推出它所在的硬盘。硬盘处于推出状态时磁盘映像也无法挂载，所以有工具试图
+> 重新挂载映像也不会让硬盘重新变成忙。忙的硬盘会重试几秒，但绝不强行弹出：图标变红，
+> 弹窗会指出是哪个硬盘、被哪个进程占用。如果占用的是你自己的程序（不是 macOS 自带的），
+> 弹窗还会提供「退出它并重试」的选项；有窗口的应用会像按 ⌘Q 那样被请求退出，好让它有机会
+> 保存内容。等所选硬盘全部不再挂载后，图标会变成对勾。在自定义器里可以从已连接的硬盘中挑选。
+
+```js
+{
+  "type": "eject",
+  "volumes": ["T7", "XcodeData"] // 可选：Finder 里显示的卷名；留空或省略则推出所有外置硬盘
+},
+```
+
+#### `bluetoothBattery`
+
+> 显示某个蓝牙设备（如鼠标或键盘）的电量。充电时变绿；低于 20% 时变红，除非正在充电。
+> 设备未连接时该组件隐藏。电量每 60 秒读取一次 `system_profiler SPBluetoothDataType`，
+> 与系统设置里显示的是同一份数据；点击一次会立即读取。在自定义器里可以从已配对的设备中挑选
+> （AirPods 有自己的组件，见下）。
+
+```js
+{
+  "type": "bluetoothBattery",
+  "device": "D5:86:7C:AD:15:0A" // 蓝牙地址；设备名不一定唯一
+},
+```
+
+#### `airpodsBattery`
+
+> 把 AirPods 作为一个组件显示：左耳机、右耳机与充电盒并排展示，充电时变绿，低于 20% 时
+> 变红（充电中除外）。放回盒中的耳机不报电量，因此不显示；AirPods 未连接时组件隐藏。
+> 读取方式同 `bluetoothBattery`。
+
+```js
+{
+  "type": "airpodsBattery",
+  "device": "D0:3E:07:CD:30:F2" // AirPods 的蓝牙地址，可在自定义器里挑选
 },
 ```
 
@@ -621,7 +729,7 @@ MTMR 的配置存放在 `~/Library/Application\ Support/MTMR/items.json`。
 
 ## 疑难排查
 
-#### 配置打不开：
+#### “Edit Preset File…” 打不开预设文件：
 - 另开一个不能编辑文本的程序
     1. 打开 Terminal.app
     2. 输入 `open -a TextEdit ~/Library/Application\ Support/MTMR/items.json` 并按 <kbd>回车</kbd>

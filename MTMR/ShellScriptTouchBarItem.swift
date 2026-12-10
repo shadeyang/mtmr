@@ -10,7 +10,6 @@ import Foundation
 class ShellScriptTouchBarItem: CustomButtonTouchBarItem {
     private let interval: TimeInterval
     private let source: String
-    private var forceHideConstraint: NSLayoutConstraint!
     
     struct ScriptResult: Decodable {
         var title: String?
@@ -20,13 +19,11 @@ class ShellScriptTouchBarItem: CustomButtonTouchBarItem {
     init?(identifier: NSTouchBarItem.Identifier, source: SourceProtocol, interval: TimeInterval) {
         self.interval = interval
         self.source = source.string ?? "echo No \"source\""
-        super.init(identifier: identifier, title: "")
-        
-        forceHideConstraint = view.widthAnchor.constraint(equalToConstant: 0)
-        forceHideConstraint.isActive = true
-        
-        DispatchQueue.shellScriptQueue.async {
-            self.refreshAndSchedule()
+        super.init(identifier: identifier, title: "⏳")
+        showLoadingPlaceholder()
+
+        DispatchQueue.shellScriptQueue.async { [weak self] in
+            self?.refreshAndSchedule()
         }
     }
     
@@ -61,27 +58,20 @@ class ShellScriptTouchBarItem: CustomButtonTouchBarItem {
         
         // Update UI
         DispatchQueue.main.async { [weak self, newBackgoundColor] in
-            // 失败时不更新 UI，保留上一次成功结果；首次失败继续隐藏
+            // 执行失败时保留上一次成功结果；首次失败则继续隐藏
             guard succeeded else { return }
-
             guard let self = self else { return }
 
-            if newBackgoundColor != self.backgroundColor {
+            if newBackgoundColor != self.backgroundColor { // performance optimization because of reinstallButton
                 self.backgroundColor = newBackgoundColor
             }
-
             if !self.attributedTitle.isEqual(to: title) {
                 self.attributedTitle = title
             }
-
             if json && self.image != image {
                 self.image = image
             }
-
-            let shouldHide = rawTitle.isEmpty && image == nil
-            if self.forceHideConstraint.isActive != shouldHide {
-                self.forceHideConstraint.isActive = shouldHide
-            }
+            self.hidesEmptyOutput = scriptResult == ""
         }
         
         // Schedule next update

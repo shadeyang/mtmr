@@ -13,6 +13,9 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
     static var identifier: String = "com.toxblh.mtmr.network"
     
     private let flip: Bool
+    private let process = Process()
+    private let pipe = Pipe()
+    private var dataObserver: NSObjectProtocol?
     private let units: String
     
     init(identifier: NSTouchBarItem.Identifier, flip: Bool = false, units: String) {
@@ -26,64 +29,36 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func startMonitoringProcess() {
-        var pipe: Pipe
-        var outputHandle: FileHandle
-        var bandwidthProcess: Process?
-        var dSpeed: UInt64?
-        var uSpeed: UInt64?
-        var curr: Array<Substring>?
-        var dataAvailable: NSObjectProtocol?
-
-        pipe = Pipe()
-        bandwidthProcess = Process()
-        bandwidthProcess?.launchPath = "/usr/bin/env"
-        bandwidthProcess?.arguments = ["netstat", "-w1", "-l", "en0"]
-        bandwidthProcess?.standardOutput = pipe
-
-        outputHandle = pipe.fileHandleForReading
-        outputHandle.waitForDataInBackgroundAndNotify(forModes: [RunLoop.Mode.common])
-
-        dataAvailable = NotificationCenter.default.addObserver(
-            forName: NSNotification.Name.NSFileHandleDataAvailable,
-            object: outputHandle,
-            queue: nil
-        ) { _ -> Void in
-            let data = pipe.fileHandleForReading.availableData
-            if data.count > 0 {
-                if let str = NSString(data: data, encoding: String.Encoding.utf8.rawValue) {
-                    curr = [""]
-                    curr = str
-                        .replacingOccurrences(of: "  ", with: " ")
-                        .split(separator: " ")
-                    if curr == nil || (curr?.count)! < 6 {} else {
-                        if Int64(curr![2]) == nil {} else {
-                            dSpeed = UInt64(curr![2])
-                            uSpeed = UInt64(curr![5])
-
-                            self.setTitle(up: self.getHumanizeSize(speed: uSpeed!), down: self.getHumanizeSize(speed: dSpeed!))
-                        }
-                    }
+    private func startMonitoringProcess() {
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["netstat", "-w1", "-l", "en0"]
+        process.standardOutput = pipe
+        let handle = pipe.fileHandleForReading
+        dataObserver = NotificationCenter.default.addObserver(forName: .NSFileHandleDataAvailable, object: handle,
+                                                               queue: .main) { [weak self] _ in
+            guard let self else { return }
+            let data = handle.availableData
+            guard !data.isEmpty else { return }
+            for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
+                let fields = line.split(whereSeparator: \.isWhitespace)
+                if fields.count >= 6, let down = UInt64(fields[2]), let up = UInt64(fields[5]) {
+                    self.setTitle(up: self.getHumanizeSize(speed: up), down: self.getHumanizeSize(speed: down))
                 }
-                outputHandle.waitForDataInBackgroundAndNotify()
-            } else if let dataAvailable = dataAvailable {
-                NotificationCenter.default.removeObserver(dataAvailable)
             }
+            handle.waitForDataInBackgroundAndNotify(forModes: [.common])
         }
-
-        var dataReady: NSObjectProtocol?
-        dataReady = NotificationCenter.default.addObserver(
-            forName: Process.didTerminateNotification,
-            object: outputHandle,
-            queue: nil
-        ) { _ -> Void in
-            print("Task terminated!")
-            if let observer = dataReady {
-                NotificationCenter.default.removeObserver(observer)
-            }
+        do {
+            try process.run()
+            handle.waitForDataInBackgroundAndNotify(forModes: [.common])
+        } catch {
+            title = "error"
         }
+    }
 
-        bandwidthProcess?.launch()
+    deinit {
+        if let dataObserver { NotificationCenter.default.removeObserver(dataObserver) }
+        if process.isRunning { process.terminate() }
+        try? pipe.fileHandleForReading.close()
     }
 
     func getHumanizeSize(speed: UInt64) -> String {

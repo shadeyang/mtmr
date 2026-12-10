@@ -1,4 +1,4 @@
-# My touchbar. My rules. [![GitHub release](https://img.shields.io/github/release/toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/releases) [![license](https://img.shields.io/github/license/Toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/blob/master/LICENSE) ![minimal system requirements](https://img.shields.io/badge/required-macOS%2010.12.2-blue.svg) ![travis](https://travis-ci.org/Toxblh/MTMR.svg?branch=master)
+# My touchbar. My rules. [![GitHub release](https://img.shields.io/github/release/toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/releases) [![license](https://img.shields.io/github/license/Toxblh/MTMR.svg)](https://github.com/Toxblh/MTMR/blob/master/LICENSE) ![minimal system requirements](https://img.shields.io/badge/required-macOS%2012-blue.svg) ![travis](https://travis-ci.org/Toxblh/MTMR.svg?branch=master)
 
 **[English](README.md) | [简体中文](README.zh-CN.md)**
 
@@ -69,6 +69,7 @@ Everything else in this README is unchanged from upstream.
 
 - Download latest [release](https://github.com/Toxblh/MTMR/releases) (.dmg) from github
 - Or via Homebrew `brew install --cask mtmr`
+- Requires macOS 12 or later. The app is a universal binary and runs natively on Apple Silicon (M1 and later) as well as on Intel MacBook Pros with a Touch Bar.
 - [Dario Prski](https://medium.com/@urdigitalpulse) has written a [fantastic article on medium](https://medium.com/@urdigitalpulse/customise-your-macbook-pro-touch-bar-966998e606b5) that goes into more detail on installing MTMR
 
 **On first install** you need to allow access for MTMR in Accessibility otherwise buttons like <kbd>Esc</kbd>, <kbd>Volume</kbd>, <kbd>Brightness</kbd> and other system keys won't work.
@@ -91,7 +92,17 @@ Everything else in this README is unchanged from upstream.
 
 ## Customization
 
-MTMR preferences are stored in `~/Library/Application\ Support/MTMR/items.json`.
+Click the MTMR icon in the menu bar and choose **Customize Touch Bar…** (<kbd>⌘</kbd><kbd>,</kbd>).
+The window shows a live preview of your Touch Bar. You can add items from a searchable catalog,
+reorder them by dragging, move them between the left, center and right zones, and edit titles,
+images, widths, colors, widget settings and tap actions. **Save** (<kbd>⌘</kbd><kbd>S</kbd>) updates
+the Touch Bar immediately; the editor checks the preset with the app's own parser first, so it
+cannot write a preset MTMR would reject.
+
+MTMR preferences are stored in `~/Library/Application\ Support/MTMR/items.json`. Everything below
+describes that JSON format. It is still supported for hand editing: use **Edit Preset File…** in
+the menu or the editor's *Advanced* section. Saving from the editor writes plain JSON; if your file
+contained comments, it is backed up once to `items.backup.json` first.
 
 The pre-installed configuration contains less or more than you'll probably want, try to configure:
 
@@ -123,9 +134,15 @@ The pre-installed configuration contains less or more than you'll probably want,
 - nightShift
 - dnd (Don't disturb)
 - darkMode
+- sidecar (use an iPad as external display)
+- eject (eject external drives)
+- bluetoothBattery (battery of a mouse, keyboard or other Bluetooth device)
+- airpodsBattery (left, right and case of AirPods in one widget)
 - pomodoro
 - network
 - upnext (Calendar events)
+- codexToday (TokenTracker-style usage carousel and interactive Clawd companion)
+- codexQuota (Codex allowance remaining and next reset)
 
 > Media Keys
 
@@ -143,6 +160,37 @@ The pre-installed configuration contains less or more than you'll probably want,
 - staticButton
 - appleScriptTitledButton
 - shellScriptTitledButton
+
+### Codex preset
+
+`Resources/CodexPreset.json` provides a native-looking Touch Bar for the Codex
+desktop app. It is scoped with `matchAppId`, so MTMR is dismissed and the
+system Touch Bar returns when another app becomes active.
+
+The preset includes SF Symbol buttons and key combinations, an animated and
+interactive Clawd usage widget, and a color-coded Codex allowance meter. The
+usage widget mirrors TokenTracker's top companion: tapping its speech bubble
+cycles through today, 7-day and 30-day totals, active days, conversations,
+quota status, and personality messages while Clawd cycles through all 20
+official TokenTracker states and five physical tap reactions. This includes
+the wizard outfit and staff, juggling, typing, ultrathink, overheating,
+sleep/wake, and mini variants. It prefers TokenTracker's read-only localhost API when TokenTracker
+is running, then falls back to local `~/.codex/sessions` logs. The allowance
+widget performs the required two-stage handshake with the locally authenticated
+`codex app-server` every 10 seconds. If live quota data is unavailable it shows
+an unavailable state instead of guessing from stale session logs. No usage data
+is sent by MTMR.
+
+To install it:
+
+```sh
+cp Resources/CodexPreset.json ~/Library/Application\ Support/MTMR/items.json
+```
+
+The shortcut buttons require Accessibility permission. `systemName` may be
+used in any image source to render an SF Symbol, and `keyCombo` accepts a
+virtual `keycode` plus any of `command`, `option`, `control`, and `shift` in
+its `modifiers` array.
 
 ## Gestures
 
@@ -173,6 +221,11 @@ You may create as many `swipe` objects in the preset as you want.
 
 - brightness
 - volume
+- keyboardBrightness (keyboard backlight)
+
+```js
+{ "type": "keyboardBrightness", "refreshInterval": 0.5 } // refreshInterval is optional, default 0.5 s
+```
 
 ### You can also make custom buttons using these types
 
@@ -262,12 +315,17 @@ Example of "CPU load" button which also changes color based on load value (Note:
 
 ## Groups
 
+> A group is a button that opens a sub-bar with its own items. By default it shows its `title` on a light button.
+> With `"style": "icon"` it shows only an icon without a border, like the other icon buttons: its `image`, or a
+> folder icon without one. A tap on the free space next to the group's items closes the group.
+
 ```js
 {
   "type": "group",
   "align": "center",
   "bordered": true,
   "title": "stats",
+  "style": "text", // optional: "text" (default) or "icon"
   "items": [
     { "type": "play" },
     { "type": "mute" },
@@ -276,7 +334,7 @@ Example of "CPU load" button which also changes color based on load value (Note:
 }
 ```
 
-To close a group, use the button:
+A group can also be closed with this button:
 
 ```
 {
@@ -328,7 +386,7 @@ To close a group, use the button:
   "type": "weather",
   "refreshInterval": 600, // in seconds
   "units": "metric", // or imperial
-  "icon_type": "text", // or images
+  "icon_type": "text", // or images; both show the outline weather icons, this only picks the fallback (text glyph or emoji)
   "api_key": "" // you can get the key on openweather
 ```
 
@@ -389,6 +447,67 @@ To close a group, use the button:
   "type": "network",
   "flip": true,
   "units": "dynamic" // or B/s, KB/s, MB/s, GB/s
+},
+```
+
+#### `sidecar`
+
+> Connects an iPad as an external display (Sidecar), or disconnects it when it is connected. The icon shows
+> the state and is dimmed while no iPad is available. The iPad has to meet Apple's Sidecar requirements
+> (same Apple ID, Bluetooth, Wi-Fi and Handoff on, or a USB cable).
+
+```js
+{
+  "type": "sidecar",
+  "deviceName": "My iPad" // optional: only needed with several iPads, the name shown in Control Center
+},
+```
+
+#### `eject`
+
+> Ejects the chosen external drives, disk images and network shares, each the way its kind needs: a drive is
+> ejected, a disk image detached, a share unmounted. If only some volumes of a drive or image are chosen, only those
+> are unmounted, and the drive stays. A disk image stored on a chosen drive is ejected first, even
+> when it is not listed, because macOS cannot eject a drive while an image on it is attached. While the drive is
+> ejected, disk images are not allowed to mount, so a tool that attaches the image again cannot make the drive busy.
+> A busy drive is tried for a few seconds, but never forced: the icon turns red and an alert names the drive and
+> the process that uses it. If that is one of your own programs (not part of macOS), the alert also offers to quit it
+> and eject again; an app with a window is asked to quit like ⌘Q, so it can ask to save. The icon turns into a checkmark once none of the chosen drives is mounted any more. In the customizer the drives
+> are picked from the connected ones.
+
+```js
+{
+  "type": "eject",
+  "volumes": ["T7", "XcodeData"] // optional: volume names as shown in Finder; empty or left out ejects every external drive
+},
+```
+
+#### `bluetoothBattery`
+
+> Shows the battery level of one Bluetooth device such as a mouse or keyboard. It turns green while the device
+> charges; below 20 % it turns red unless it is charging.
+> The widget is hidden while the device is not connected. The levels are read every 60 seconds from
+> `system_profiler SPBluetoothDataType`, the same data System Settings shows; a tap reads them at once. In the
+> customizer the device is picked from the paired ones (AirPods have their own widget, below).
+
+```js
+{
+  "type": "bluetoothBattery",
+  "device": "D5:86:7C:AD:15:0A" // the Bluetooth address; names need not be unique
+},
+```
+
+#### `airpodsBattery`
+
+> Shows AirPods as one widget: the left bud, the right bud and the case side by side, each green while it
+> charges and red below 20 % unless it charges. A bud in
+> its case reports no level and is left out; the widget is hidden while the AirPods are not connected. Read like
+> `bluetoothBattery`.
+
+```js
+{
+  "type": "airpodsBattery",
+  "device": "D0:3E:07:CD:30:F2" // the AirPods' Bluetooth address, picked in the customizer
 },
 ```
 
@@ -633,7 +752,7 @@ by using background with color "#000000" and bordered == false you can create bu
 
 ## Troubleshooting
 
-#### If you can't open preferences:
+#### If "Edit Preset File…" doesn't open the preset:
 - Opening another program which can't edit text
     1. Open Terminal.app
     2. Put `open -a TextEdit ~/Library/Application\ Support/MTMR/items.json` command and press <kbd>Enter</kbd>

@@ -1,5 +1,14 @@
 name: Publish unsigned build
 
+# Rolling, UNSIGNED build of master for testers who know how to remove the quarantine
+# (xattr -dr com.apple.quarantine /Applications/MTMR.app).
+# Real releases are signed + notarized locally with build.sh and published separately;
+# this workflow never touches the Sparkle appcast.
+#
+# Fork addition: a `v*` tag push additionally publishes a versioned (non-prerelease)
+# release named after the tag. Upstream only ever publishes the rolling `test-build`
+# prerelease; the tag trigger is this fork's own release path.
+
 on:
   push:
     branches:
@@ -8,79 +17,78 @@ on:
       - "v*"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  # Per-ref group: a tag build must not be cancelled by a later master push.
+  group: publish-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAG: test-build
+
 jobs:
-  Build-and-release:
+  build-and-publish:
     runs-on: macos-latest
-    permissions:
-      contents: write   # 建 Release 需要；仓库默认是 read-only，不给这行必然 403
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: 18.x
-
-      # runner 上默认没有这个 gem，而 build-test.yml 把命令串在管道里
-      - name: Install xcpretty
-        run: sudo gem install xcpretty
+          node-version: 20.x
 
       - name: Install create-dmg
-        run: npm i -g create-dmg
+        run: npm install -g --allow-scripts=fs-xattr,macos-alias create-dmg
 
-      # 刻意不走 `archive` + `-exportArchive`：export-options.plist 里的 teamID 是上游作者的
-      # 证书团队，fork 上没有对应证书，导出会直接失败。改成 ad-hoc 签名的普通构建，
-      # 产物同样可用，还省掉整个 export 环节。
-      - name: Build (universal binary, ad-hoc signed)
-        run: >
-          xcodebuild build
-          -project MTMR.xcodeproj
-          -scheme MTMR
-          -configuration Release
-          -destination 'platform=macOS'
-          ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO
-          CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=""
-          ENABLE_HARDENED_RUNTIME=NO
-          -derivedDataPath Release/DD
-          | xcpretty -c
-
-      - name: Verify universal binary
-        run: lipo -info Release/DD/Build/Products/Release/MTMR.app/Contents/MacOS/MTMR
-
-      - name: Stage app
+      # Ad-hoc signature ("-"): arm64 code must be signed to run at all. Hardened runtime is
+      # turned off because library validation rejects ad-hoc signed frameworks (Sparkle).
+      - name: Build archive (universal binary)
         run: |
-          cp -R Release/DD/Build/Products/Release/MTMR.app Release/MTMR.app
-          VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Release/MTMR.app/Contents/Info.plist)
-          BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" Release/MTMR.app/Contents/Info.plist)
-          echo "MTMR ${VERSION} (${BUILD})"
+          xcodebuild archive -project MTMR.xcodeproj -scheme MTMR -configuration Release \
+            -archivePath Release/App.xcarchive -quiet \
+            ARCHS="arm64 x86_64" DEVELOPMENT_TEAM="" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual \
+            ENABLE_HARDENED_RUNTIME=NO
 
-      # --no-code-sign 必需：create-dmg 8.x 默认要给 DMG 本身签名（为 Sparkle 自动更新），
-      # 找不到签名身份时报 "No suitable code signing identity found" 并以退出码 2 结束。
-      # 此时 DMG 其实已经生成，但不跳过签名，这一步就判失败，后面上传与发布全被跳过。
       - name: Create DMG
         run: |
+          cp -R Release/App.xcarchive/Products/Applications/MTMR.app Release/
+          lipo -info Release/MTMR.app/Contents/MacOS/MTMR
           cd Release
           create-dmg --no-code-sign MTMR.app
-          ls -lh MTMR*.dmg
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" MTMR.app/Contents/Info.plist)
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" MTMR.app/Contents/Info.plist)
+          mv "MTMR ${VERSION}.dmg" "MTMR-${VERSION}-${BUILD}-${GITHUB_SHA::7}-unsigned.dmg"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
 
-      # 每次推送都留一份可下载产物；tag 推送额外发一个 Release
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: MTMR-dmg
-          path: Release/MTMR*.dmg
-          if-no-files-found: error
-
-      # 用内置 gh CLI 发 Release，替代第三方 action：
-      # marvinpinto/action-automatic-releases 已不再维护，且分支推送时匹配不到 tag 会静默不发。
-      # 只在 tag 推送时建 Release —— 否则每次 push 都会多出一个无意义的 tag。
-      - name: Create GitHub Release (tag pushes only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "MTMR ${GITHUB_REF_NAME}" \
-            --notes "自动构建（未签名）。commit ${GITHUB_SHA}" \
-            Release/MTMR*.dmg
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            # Versioned release for a `v*` tag: not a prerelease, never deleted.
+            gh release create "$GITHUB_REF_NAME" Release/MTMR-*-unsigned.dmg \
+              --title "MTMR $GITHUB_REF_NAME (${GITHUB_SHA::7}, unsigned)" \
+              --notes "Automatic **unsigned** build of tag \`$GITHUB_REF_NAME\` at ${GITHUB_SHA}.
+
+          macOS will refuse to open it until you remove the quarantine after copying to Applications:
+
+          \`\`\`
+          xattr -dr com.apple.quarantine /Applications/MTMR.app
+          \`\`\`"
+          else
+            # Rolling pre-release for master pushes.
+            gh release delete "$TAG" --cleanup-tag --yes || true
+            gh release create "$TAG" Release/MTMR-*-unsigned.dmg \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "Test build ${VERSION} (${GITHUB_SHA::7}, unsigned)" \
+              --notes "Automatic **unsigned** build of \`master\` at ${GITHUB_SHA}. For testers only — for regular use download the latest signed release.
+
+          macOS will refuse to open it until you remove the quarantine after copying to Applications:
+
+          \`\`\`
+          xattr -dr com.apple.quarantine /Applications/MTMR.app
+          \`\`\`"
+          fi

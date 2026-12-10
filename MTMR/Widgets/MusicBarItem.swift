@@ -40,6 +40,7 @@ class MusicBarItem: CustomButtonTouchBarItem {
         self.disableMarquee = disableMarquee
 
         super.init(identifier: identifier, title: "⏳")
+        showLoadingPlaceholder()
         isBordered = false
         
         actions = [
@@ -59,6 +60,8 @@ class MusicBarItem: CustomButtonTouchBarItem {
             title = String(str.suffix(from: indexSecond)) + String(str[indexFirst])
         }
     }
+
+    deinit { timer?.invalidate() }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
@@ -207,7 +210,8 @@ class MusicBarItem: CustomButtonTouchBarItem {
     }
 
     func refreshAndSchedule() {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
             self.updatePlayer()
             DispatchQueue.main.asyncAfter(deadline: .now() + self.interval) { [weak self] in
                 self?.refreshAndSchedule()
@@ -287,13 +291,13 @@ class MusicBarItem: CustomButtonTouchBarItem {
                             self.title = " " + songTitle
                         } else {
                             self.title = " " + songTitle + "     "
-                            self.timer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(self.marquee), userInfo: nil, repeats: true)
+                            self.timer = Timer.widgetTimer(every: 0.25) { [weak self] in self?.marquee() }
                         }
                         
                         titleUpdated = true
                     }
                     if let _ = tempTitle.ifNotEmpty,
-                        let appPath = NSWorkspace.shared.absolutePathForApplication(withBundleIdentifier: ident.rawValue) {
+                        let appPath = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ident.rawValue)?.path {
                         let image = NSWorkspace.shared.icon(forFile: appPath)
                         image.size = self.iconSize
                         self.image = image

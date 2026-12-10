@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import Combine
 
 struct ExactItem {
     let identifier: NSTouchBarItem.Identifier
@@ -31,12 +32,18 @@ extension ItemType {
             return "com.toxblh.mtmr.battery."
         case .cpu(refreshInterval: _):
             return "com.toxblh.mtmr.cpu."
+        case .codexToday(refreshInterval: _):
+            return "com.toxblh.mtmr.codexToday."
+        case .codexQuota(refreshInterval: _):
+            return "com.toxblh.mtmr.codexQuota."
         case .dock(autoResize: _, filter: _):
             return "com.toxblh.mtmr.dock"
         case .volume:
             return "com.toxblh.mtmr.volume"
         case .brightness(refreshInterval: _):
             return "com.toxblh.mtmr.brightness"
+        case .keyboardBrightness(refreshInterval: _):
+            return "com.toxblh.mtmr.keyboardBrightness"
         case .weather(interval: _, units: _, api_key: _, icon_type: _):
             return "com.toxblh.mtmr.weather"
         case .yandexWeather(interval: _):
@@ -47,7 +54,7 @@ extension ItemType {
             return "com.toxblh.mtmr.inputsource."
         case .music(interval: _):
             return "com.toxblh.mtmr.music."
-        case .group(items: _):
+        case .group(items: _, showsIcon: _):
             return "com.toxblh.mtmr.groupBar."
         case .nightShift:
             return "com.toxblh.mtmr.nightShift."
@@ -63,6 +70,14 @@ extension ItemType {
             return AgentStatusBarItem.identifier
         case .agentStatusList:
             return AgentStatusListBarItem.identifier
+        case .sidecar(deviceName: _):
+            return "com.toxblh.mtmr.sidecar."
+        case .eject(volumes: _):
+            return "com.toxblh.mtmr.eject."
+        case .bluetoothBattery(device: _):
+            return "com.toxblh.mtmr.bluetoothBattery."
+        case .airpodsBattery(device: _):
+            return "com.toxblh.mtmr.airpodsBattery."
         case .swipe(direction: _, fingers: _, minOffset: _, sourceApple: _, sourceBash: _):
             return "com.toxblh.mtmr.swipe."
         case .upnext(from: _, to: _, maxToShow: _, autoResize: _):
@@ -81,6 +96,14 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var touchBar: NSTouchBar!
 
     fileprivate var lastPresetPath = ""
+    let layoutChanges = PassthroughSubject<Void, Never>()
+    private(set) var appliedRevision: PresetRevision?
+    private(set) var isReloadPending = false
+    private(set) var generation = 0
+    private var sourceIdentifiers: [NSTouchBarItem.Identifier] = []
+    private var presentedGroups: [GroupBarItem] = []
+    var presentedGroupPath: [Int] { presentedGroups.last?.sourcePath ?? [] }
+    var presetURL: URL { URL(fileURLWithPath: lastPresetPath) }
     var jsonItems: [BarItemDefinition] = []
     var itemDefinitions: [NSTouchBarItem.Identifier: BarItemDefinition] = [:]
     var items: [NSTouchBarItem.Identifier: NSTouchBarItem] = [:]
@@ -90,6 +113,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var basicViewIdentifier = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollView.".appending(UUID().uuidString))
     var basicView: BasicView?
     var swipeItems: [SwipeItem] = []
+    private var isTouchBarPresented = false
 
     var blacklistAppIdentifiers: [String] = []
     var frontmostApplicationIdentifier: String? {
@@ -98,28 +122,18 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     private override init() {
         super.init()
-        SupportedTypesHolder.sharedInstance.register(
-            typename: "exitTouchbar",
-            item: .staticButton(title: "exit"),
-            actions: [
-                Action(trigger: .singleTap, value: .custom(closure: { [weak self] in self?.dismissTouchBar() }))
-            ],
-            legacyAction: .none,
-            legacyLongAction: .none
-        )
+        SupportedTypesHolder.sharedInstance.register(typename: "exitTouchbar") { [weak self] _ in
+            makeIconButton("close", fallbackTitle: "exit",
+                           action: Action(trigger: .singleTap, value: .custom(closure: { self?.dismissTouchBar() })))
+        }
 
-        SupportedTypesHolder.sharedInstance.register(typename: "close") { _ in
-            (
-                item: .staticButton(title: ""),
-                actions: [
-                    Action(trigger: .singleTap, value: .custom(closure: { [weak self] in
-                        guard let `self` = self else { return }
-                        self.reloadPreset(path: self.lastPresetPath)
-                    }))
-                ],
-                legacyAction: .none,
-                legacyLongAction: .none,
-                parameters: [.width: .width(30), .image: .image(source: (NSImage(named: NSImage.stopProgressFreestandingTemplateName))!)])
+        SupportedTypesHolder.sharedInstance.register(typename: "close") { [weak self] _ in
+            makeIconButton("close", fallback: NSImage(named: NSImage.stopProgressFreestandingTemplateName),
+                           action: Action(trigger: .singleTap, value: .custom(closure: {
+                               guard let `self` = self else { return }
+                               self.reloadPreset(path: self.lastPresetPath)
+                           })),
+                           parameters: [.width: .width(30)])
         }
 
         blacklistAppIdentifiers = AppSettings.blacklistedAppIds
@@ -134,36 +148,37 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     func createAndUpdatePreset(newJsonItems: [BarItemDefinition]) {
         if let oldBar = self.touchBar {
             minimizeSystemModal(oldBar)
+            isTouchBarPresented = false
         }
         touchBar = NSTouchBar()
+        releasePresentedGroup()
+        basicView = nil
+        items.removeAll()
+        swipeItems.removeAll()
         jsonItems = newJsonItems
         itemDefinitions = [:]
+        sourceIdentifiers.removeAll()
+        leftIdentifiers.removeAll()
+        centerIdentifiers.removeAll()
+        rightIdentifiers.removeAll()
 
         loadItemDefinitions(jsonItems: jsonItems)
         
         updateActiveApp()
+        layoutChanges.send()
     }
     
     func didItemsChange(prevItems: [NSTouchBarItem.Identifier: NSTouchBarItem], prevSwipeItems: [SwipeItem]) -> Bool {
-        var changed = items.count != prevItems.count || swipeItems.count != prevSwipeItems.count
-        
-        if !changed {
-            changed = Set(items.keys) != Set(prevItems.keys)
-        }
+        let previousItemIdentifiers = Set(prevItems.keys)
+        let currentItemIdentifiers = Set(items.keys)
+        let previousSwipeIdentifiers = Set(prevSwipeItems.map { $0.identifier })
+        let currentSwipeIdentifiers = Set(swipeItems.map { $0.identifier })
 
-        if !changed {
-            for (swipeItem, prevSwipeItem) in zip(swipeItems, prevSwipeItems) {
-                if !swipeItem.isEqual(prevSwipeItem) {
-                    changed = true
-                    break
-                }
-            }
-        }
-
-        return changed
+        return previousItemIdentifiers != currentItemIdentifiers || previousSwipeIdentifiers != currentSwipeIdentifiers
     }
     
-    func prepareTouchBar() {
+    @discardableResult
+    func prepareTouchBar() -> Bool {
         let prevItems = items
         let prevSwipeItems = swipeItems
 
@@ -172,10 +187,11 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         let changed = didItemsChange(prevItems: prevItems, prevSwipeItems: prevSwipeItems)
 
         if !changed {
-            // 配置未变化时保留原有实例，避免动态按钮重复初始化
+            // Keep timer-backed items alive while the existing BasicView owns
+            // their views. Replacing them here freezes dynamic widgets.
             items = prevItems
             swipeItems = prevSwipeItems
-            return
+            return false
         }
         
         let centerItems = centerIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
@@ -187,6 +203,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         
         basicViewIdentifier = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollView.".appending(UUID().uuidString))
 
+        releasePresentedGroup()
         touchBar.delegate = self
         touchBar.defaultItemIdentifiers = [basicViewIdentifier]
 
@@ -197,8 +214,24 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             items[identifier]
         })
 
-        basicView = BasicView(identifier: basicViewIdentifier, items:leftItems + [scrollArea] + rightItems, swipeItems: swipeItems)
+        let usesBalancedLayout = centerIdentifiers.contains { identifier in
+            guard let definition = itemDefinitions[identifier] else { return false }
+            if case .codexToday = definition.type { return true }
+            return false
+        }
+        if usesBalancedLayout {
+            basicView = BasicView(
+                identifier: basicViewIdentifier,
+                leftItems: leftItems,
+                centerItem: scrollArea,
+                rightItems: rightItems,
+                swipeItems: swipeItems
+            )
+        } else {
+            basicView = BasicView(identifier: basicViewIdentifier, items: leftItems + [scrollArea] + rightItems, swipeItems: swipeItems)
+        }
         basicView?.legacyGesturesEnabled = AppSettings.multitouchGestures
+        return true
     }
 
     @objc func activeApplicationChanged(_: Notification) {
@@ -207,12 +240,16 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     func updateActiveApp() {
         if frontmostApplicationIdentifier != nil && blacklistAppIdentifiers.firstIndex(of: frontmostApplicationIdentifier!) != nil {
-            dismissTouchBar()
+            if isTouchBarPresented {
+                dismissTouchBar()
+            }
         } else {
-            prepareTouchBar()
+            let layoutChanged = prepareTouchBar()
             if touchBarContainsAnyItems() {
-                presentTouchBar()
-            } else {
+                if layoutChanged || !isTouchBarPresented {
+                    presentTouchBar()
+                }
+            } else if isTouchBarPresented {
                 dismissTouchBar()
             }
         }
@@ -233,9 +270,48 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         reloadPreset(path: presetPath)
     }
 
+    private var pendingReload: DispatchWorkItem?
+
+    /// Coalesces reload requests that arrive in a burst. One save from the customizer produces several
+    /// file-watcher events (write, truncate) plus its own explicit reload; without this the system-modal
+    /// Touch Bar was rebuilt two or three times per save. Must be called on the main queue.
+    func scheduleReload(path: String) {
+        enqueueReload(path: path, after: 0.15)
+    }
+
+    private func enqueueReload(path: String, after delay: TimeInterval) {
+        pendingReload?.cancel()
+        if !isReloadPending {
+            isReloadPending = true
+            appliedRevision = nil
+            layoutChanges.send()
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.pendingReload = nil
+            self?.reloadPreset(path: path)
+        }
+        pendingReload = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     func reloadPreset(path: String) {
+        // Replacing the system-modal Touch Bar while a modal session runs (e.g. an AppleScript
+        // "Where is <app>?" dialog surfaced when MTMR is activated) crashed AppKit with
+        // "NSConcretePointerArray was mutated while being enumerated" in
+        // +[NSFunctionRow markActiveFunctionRowsAsDimmed:]. Retry once the modal session has ended.
+        if NSApp.modalWindow != nil {
+            enqueueReload(path: path, after: 0.5)
+            return
+        }
+        pendingReload?.cancel()
+        pendingReload = nil
+        isReloadPending = false
         lastPresetPath = path
-        let items = path.fileData?.barItemDefinitions() ?? [BarItemDefinition(type: .staticButton(title: "bad preset"), actions: [], action: .none, legacyLongAction: .none, additionalParameters: [:])]
+        let data = path.fileData
+        let definitions = data?.barItemDefinitions()
+        generation += 1
+        appliedRevision = definitions == nil ? nil : data.map { PresetRevision(url: presetURL, data: $0) }
+        let items = definitions ?? [BarItemDefinition(type: .staticButton(title: "bad preset"), actions: [], action: .none, legacyLongAction: .none, additionalParameters: [:])]
         createAndUpdatePreset(newJsonItems: items)
     }
 
@@ -246,6 +322,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         for item in jsonItems {
             let identifierString = item.type.identifierBase.appending(time + "--" + UUID().uuidString)
             let identifier = NSTouchBarItem.Identifier(identifierString)
+            sourceIdentifiers.append(identifier)
             itemDefinitions[identifier] = item
             if item.align == .left {
                 leftIdentifiers.append(identifier)
@@ -260,31 +337,48 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func createItems() {
-        items = [:]
-        swipeItems = []
+        let previousItems = items
+        let previousSwipeItems = Dictionary(uniqueKeysWithValues: swipeItems.map { ($0.identifier, $0) })
+        var nextItems: [NSTouchBarItem.Identifier: NSTouchBarItem] = [:]
+        var nextSwipeItems: [SwipeItem] = []
 
-        for (identifier, definition) in itemDefinitions {
+        for (index, identifier) in sourceIdentifiers.enumerated() {
+            guard let definition = itemDefinitions[identifier] else { continue }
             var show = true
             
             if let frontApp = frontmostApplicationIdentifier {
                 if case let .matchAppId(regexString)? = definition.additionalParameters[.matchAppId] {
-                    let regex = try! NSRegularExpression(pattern: regexString)
-                    let range = NSRange(location: 0, length: frontApp.count)
-                    if regex.firstMatch(in: frontApp, range: range) == nil {
+                    let regex = try? NSRegularExpression(pattern: regexString)
+                    let range = NSRange(frontApp.startIndex..., in: frontApp)
+                    if regex?.firstMatch(in: frontApp, range: range) == nil {
                         show = false
                     }
                 }
             }
             
             if show {
+                if let previousItem = previousItems[identifier] {
+                    nextItems[identifier] = previousItem
+                    continue
+                }
+
+                if let previousSwipeItem = previousSwipeItems[identifier] {
+                    nextSwipeItems.append(previousSwipeItem)
+                    continue
+                }
+
                 let item = createItem(forIdentifier: identifier, definition: definition)
+                (item as? GroupBarItem)?.sourcePath = [index]
                 if item is SwipeItem {
-                    swipeItems.append(item as! SwipeItem)
+                    nextSwipeItems.append(item as! SwipeItem)
                 } else {
-                    items[identifier] = item
+                    nextItems[identifier] = item
                 }
             }
         }
+
+        items = nextItems
+        swipeItems = nextSwipeItems
     }
 
     @objc func setupControlStripPresence() {
@@ -306,14 +400,55 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         } else {
             presentSystemModal(touchBar, placement: 1, systemTrayItemIdentifier: .controlStripItem)
         }
+        isTouchBarPresented = true
         updateControlStripPresence()
+        layoutChanges.send()
+    }
+
+    func rootItem(at index: Int) -> NSTouchBarItem? {
+        guard isTouchBarPresented, sourceIdentifiers.indices.contains(index) else { return nil }
+        return items[sourceIdentifiers[index]]
+    }
+
+    func presentGroup(_ group: GroupBarItem) {
+        var chain = [group]
+        while let parent = chain.last?.parentGroup { chain.append(parent) }
+        guard let root = chain.last, let index = root.sourcePath.first, rootItem(at: index) === root else { return }
+        let previous = presentedGroups.last
+        presentedGroups = chain.reversed()
+        group.install(on: touchBar)
+        if previous !== group { previous?.releaseHardwareItems() }
+        presentTouchBar()
+    }
+
+    private func releasePresentedGroup() {
+        presentedGroups.last?.releaseHardwareItems()
+        presentedGroups.removeAll()
     }
 
     @objc private func dismissTouchBar() {
-        if touchBarContainsAnyItems() {
-            minimizeSystemModal(touchBar)
+        // When every item is filtered out by matchAppId, items is empty but
+        // the previously presented MTMR bar must still be dismissed.
+        minimizeSystemModal(touchBar)
+        isTouchBarPresented = false
+        if !presentedGroups.isEmpty {
+            releasePresentedGroup()
+            touchBar.delegate = self
+            touchBar.defaultItemIdentifiers = [basicViewIdentifier]
         }
         updateControlStripPresence()
+        layoutChanges.send()
+    }
+
+    /// Shows the main bar again after a group replaced it. The main bar's items still exist (a group only swaps
+    /// the delegate and the identifiers of the shared bar), so they are shown again instead of reloading the
+    /// preset, which would rebuild every widget.
+    func closeGroup() {
+        releasePresentedGroup()
+        touchBar.delegate = self
+        touchBar.defaultItemIdentifiers = []
+        touchBar.defaultItemIdentifiers = [basicViewIdentifier]
+        layoutChanges.send()
     }
 
     @objc func resetControlStrip() {
@@ -344,6 +479,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = BatteryBarItem(identifier: identifier)
         case let .cpu(refreshInterval: refreshInterval):
             barItem = CPUBarItem(identifier: identifier, refreshInterval: refreshInterval)
+        case let .codexToday(refreshInterval: refreshInterval):
+            barItem = CodexTodayBarItem(identifier: identifier, refreshInterval: refreshInterval)
+        case let .codexQuota(refreshInterval: refreshInterval):
+            barItem = CodexQuotaBarItem(identifier: identifier, refreshInterval: refreshInterval)
         case let .dock(autoResize: autoResize, filter: regexString):
             if let regexString = regexString {
                 guard let regex = try? NSRegularExpression(pattern: regexString, options: []) else {
@@ -366,6 +505,12 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             } else {
                 barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval)
             }
+        case let .keyboardBrightness(refreshInterval: interval):
+            if case let .image(source)? = item.additionalParameters[.image] {
+                barItem = KeyboardBrightnessViewController(identifier: identifier, refreshInterval: interval, image: source.image)
+            } else {
+                barItem = KeyboardBrightnessViewController(identifier: identifier, refreshInterval: interval)
+            }
         case let .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type):
             barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, api_key: api_key, icon_type: icon_type)
         case let .yandexWeather(interval: interval):
@@ -376,8 +521,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = InputSourceBarItem(identifier: identifier)
         case let .music(interval: interval, disableMarquee: disableMarquee):
             barItem = MusicBarItem(identifier: identifier, interval: interval, disableMarquee: disableMarquee)
-        case let .group(items: items):
-            barItem = GroupBarItem(identifier: identifier, items: items)
+        case let .group(items: items, showsIcon: showsIcon):
+            barItem = GroupBarItem(identifier: identifier, items: items, showsIcon: showsIcon) { [weak self] identifier, definition in
+                self?.createItem(forIdentifier: identifier, definition: definition)
+            }
         case .nightShift:
             barItem = NightShiftBarItem(identifier: identifier)
         case .dnd:
@@ -392,6 +539,14 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = AgentStatusBarItem(identifier: identifier, source: source, interval: interval)
         case let .agentStatusList(source: source, refreshInterval: interval, compactCount: compactCount):
             barItem = AgentStatusListBarItem(identifier: identifier, source: source, interval: interval, compactCount: compactCount)
+        case let .sidecar(deviceName: deviceName):
+            barItem = SidecarBarItem(identifier: identifier, deviceName: deviceName)
+        case let .eject(volumes: volumes):
+            barItem = EjectBarItem(identifier: identifier, volumes: volumes)
+        case let .bluetoothBattery(device: device):
+            barItem = BluetoothBatteryBarItem(identifier: identifier, address: device, parts: [.main])
+        case let .airpodsBattery(device: device):
+            barItem = BluetoothBatteryBarItem(identifier: identifier, address: device, parts: [.left, .right, .case_])
         case let .swipe(direction: direction, fingers: fingers, minOffset: minOffset, sourceApple: sourceApple, sourceBash: sourceBash):
             barItem = SwipeItem(identifier: identifier, direction: direction, fingers: fingers, minOffset: minOffset, sourceApple: sourceApple, sourceBash: sourceBash)
         case let .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize):
@@ -435,6 +590,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         if case let .image(source)? = item.additionalParameters[.image], let item = barItem as? CustomButtonTouchBarItem {
             item.image = source.image
         }
+        if case let .image(source)? = item.additionalParameters[.image], let group = barItem as? GroupBarItem {
+            group.iconImage = source.image
+        }
         if case let .title(value)? = item.additionalParameters[.title] {
             if let item = barItem as? GroupBarItem {
                 item.collapsedRepresentationLabel = value
@@ -451,6 +609,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return { HIDPostAuxKey(keycode) }
         case let .keyPress(keycode: keycode):
             return { GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
+        case let .keyCombo(keycode: keycode, modifiers: modifiers):
+            return { GenericKeyCombo(keyCode: CGKeyCode(keycode), modifiers: modifiers).send() }
         case let .appleScript(source: source):
             guard let appleScript = source.appleScript else {
                 print("cannot create apple script for item \(action)")
@@ -495,6 +655,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return { HIDPostAuxKey(keycode) }
         case let .keyPress(keycode: keycode):
             return { GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
+        case let .keyCombo(keycode: keycode, modifiers: modifiers):
+            return { GenericKeyCombo(keyCode: CGKeyCode(keycode), modifiers: modifiers).send() }
         case let .appleScript(source: source):
             guard let appleScript = source.appleScript else {
                 print("cannot create apple script for item \(item)")
@@ -594,6 +756,21 @@ extension AgentStatusBarItem: CanSetBordered {
 
 protocol CanSetWidth {
     func setWidth(value: CGFloat)
+}
+
+extension TouchBarController: RunningTouchBar {
+    var panelWidth: CGFloat? {
+        let size = MTMRMainTouchBarSize()
+        return size.height == TouchBarMetrics.height && size.width > 0 ? size.width : nil
+    }
+
+    var presentedBar: NSTouchBar? { isTouchBarPresented ? touchBar : nil }
+
+    var layoutAnchor: NSView? {
+        guard isTouchBarPresented else { return nil }
+        if let group = presentedGroups.last { return group.layoutAnchor }
+        return basicView?.view
+    }
 }
 
 extension NSCustomTouchBarItem: CanSetWidth {
