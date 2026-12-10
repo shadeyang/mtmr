@@ -73,7 +73,12 @@ class AgentStatusListBarItem: NSCustomTouchBarItem, Widget, CanSetBordered {
         private weak var owner: AgentStatusListBarItem?
         init(owner: AgentStatusListBarItem) { self.owner = owner }
 
-        @objc func handleTap() { owner?.toggleExpanded() }
+        @objc func handleTap() {
+            guard let owner else { return }
+            NSLog("MTMR-agentStatusList: TAP 收到 sessions=%d compact=%d expanded=%@",
+                  owner.order.count, owner.compactCount, owner.isExpanded ? "yes" : "no")
+            owner.toggleExpanded()
+        }
         @objc func handleCollapse() { owner?.collapse() }
     }
 
@@ -247,6 +252,8 @@ class AgentStatusListBarItem: NSCustomTouchBarItem, Widget, CanSetBordered {
             rebuildCollapsed()
         }
         applyVisibility()
+        // 只在结构变化时打这一行（applyVisibility 每轮轮询都会走，不能在那里打）
+        logLayout(isExpanded ? "expanded" : "collapsed")
     }
 
     private func rebuildCollapsed() {
@@ -319,6 +326,12 @@ class AgentStatusListBarItem: NSCustomTouchBarItem, Widget, CanSetBordered {
             expandedScrollItem = scroller
             stack.addArrangedSubview(scroller.view)
 
+            // NSScrollView 的 fitting 高度是 0（它没有固有尺寸），只靠 frame 撑不住
+            // arrangedSubview 的布局 —— 展开态的容器会塌成 0 高，列表等于没展开。
+            // 显式定高与 TouchBar 行高一致。
+            let heightConstraint = scroller.view.heightAnchor.constraint(equalToConstant: TouchBarMetrics.height)
+            heightConstraint.isActive = true
+
             // NSScrollView 无固有尺寸，给一个确定宽度，否则会塌成 0
             let constraint = scroller.view.widthAnchor.constraint(equalToConstant: AgentStatusListBarItem.minimumScrollWidth)
             constraint.isActive = true
@@ -358,6 +371,9 @@ class AgentStatusListBarItem: NSCustomTouchBarItem, Widget, CanSetBordered {
         host.addSubview(label)
         NSLayoutConstraint.activate([
             host.widthAnchor.constraint(equalToConstant: AgentStatusListBarItem.backWidth),
+            // 标签是居中摆放的，不参与 host 的 fitting 高度 —— 不显式定高的话
+            // 展开态的 arrangedSubviews 全是 0 高，容器会塌成一条缝
+            host.heightAnchor.constraint(equalToConstant: TouchBarMetrics.height),
             label.centerXAnchor.constraint(equalTo: host.centerXAnchor),
             label.centerYAnchor.constraint(equalTo: host.centerYAnchor),
         ])
@@ -380,6 +396,8 @@ class AgentStatusListBarItem: NSCustomTouchBarItem, Widget, CanSetBordered {
     }
 
     func toggleExpanded() {
+        NSLog("MTMR-agentStatusList: toggleExpanded sessions=%d compact=%d",
+              order.count, compactCount)
         // 会话数不超过折叠上限时没什么可展开的，点击无意义
         guard order.count > compactCount else { return }
         isExpanded = true
@@ -443,5 +461,19 @@ class AgentStatusListBarItem: NSCustomTouchBarItem, Widget, CanSetBordered {
     private func setContainerWidth(_ width: CGFloat) {
         widthConstraint.constant = width
         widthConstraint.isActive = true
+    }
+
+    /// 布局完成后的实际状态：容器宽、stack 宽、每个子项与徽标的实际 frame
+    private func logLayout(_ phase: String) {
+        view.layoutSubtreeIfNeeded()
+        let childInfo = order.map { id -> String in
+            let fit = children[id]?.view.fittingSize ?? .zero
+            let f = children[id].map { NSStringFromRect($0.view.frame) } ?? "nil"
+            return "\(id)(fit=\(String(format: "%.0fx%.0f", fit.width, fit.height)) frame=\(f))"
+        }.joined(separator: " ")
+        NSLog("MTMR-agentStatusList: layout[%@] containerWidth=%.1f hostFrame=%@ stackFrame=%@ badgeHidden=%@ badgeFrame=%@ children=[%@]",
+              phase, widthConstraint.constant, NSStringFromRect(view.frame),
+              NSStringFromRect(stack.frame), badge.isHidden ? "yes" : "no",
+              NSStringFromRect(badge.frame), childInfo)
     }
 }
