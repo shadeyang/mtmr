@@ -114,6 +114,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var basicView: BasicView?
     var swipeItems: [SwipeItem] = []
     private var isTouchBarPresented = false
+    /// The control-strip button that brings MTMR back. Nothing else keeps the
+    /// registered system tray item alive, so it has to be held here.
+    private var controlStripItem: NSCustomTouchBarItem?
 
     var blacklistAppIdentifiers: [String] = []
     var frontmostApplicationIdentifier: String? {
@@ -382,9 +385,11 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     @objc func setupControlStripPresence() {
+        guard controlStripItem == nil else { return }
         DFRSystemModalShowsCloseBoxWhenFrontMost(false)
         let item = NSCustomTouchBarItem(identifier: .controlStripItem)
         item.view = NSButton(image: #imageLiteral(resourceName: "StatusImage"), target: self, action: #selector(presentTouchBar))
+        controlStripItem = item
         NSTouchBarItem.addSystemTrayItem(item)
         updateControlStripPresence()
     }
@@ -429,15 +434,30 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     @objc private func dismissTouchBar() {
         // When every item is filtered out by matchAppId, items is empty but
         // the previously presented MTMR bar must still be dismissed.
-        minimizeSystemModal(touchBar)
+        // The session has to end for good: a minimized session stays alive and
+        // the system then swallows the next present, so tapping the button in
+        // the control strip would not bring the bar back.
+        dismissSystemModal(touchBar)
         isTouchBarPresented = false
         if !presentedGroups.isEmpty {
             releasePresentedGroup()
             touchBar.delegate = self
             touchBar.defaultItemIdentifiers = [basicViewIdentifier]
         }
+        restoreControlStripButton()
         updateControlStripPresence()
         layoutChanges.send()
+    }
+
+    /// Puts the MTMR button back into the control strip after the modal bar went
+    /// away. The system rebuilds the strip when the modal bar is dismissed, and
+    /// the button that brings MTMR back has to be registered with the new strip —
+    /// otherwise the icon is gone and the bar can only be restored by switching
+    /// to another application.
+    private func restoreControlStripButton() {
+        guard let item = controlStripItem else { return }
+        NSTouchBarItem.removeSystemTrayItem(item)
+        NSTouchBarItem.addSystemTrayItem(item)
     }
 
     /// Shows the main bar again after a group replaced it. The main bar's items still exist (a group only swaps

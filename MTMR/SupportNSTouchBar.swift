@@ -29,3 +29,11 @@ func minimizeSystemModal(_ touchBar: NSTouchBar!) {
         NSTouchBar.minimizeSystemModalFunctionBar(touchBar)
     }
 }
+
+func dismissSystemModal(_ touchBar: NSTouchBar!) {
+    if #available(OSX 10.14, *) {
+        NSTouchBar.dismissSystemModalTouchBar(touchBar)
+    } else {
+        NSTouchBar.dismissSystemModalFunctionBar(touchBar)
+    }
+}
