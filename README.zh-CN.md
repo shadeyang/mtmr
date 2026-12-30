@@ -569,6 +569,18 @@ cp Resources/CodexPreset.json ~/Library/Application\ Support/MTMR/items.json
 > `width` 只作用于**展开态**，且是上限值：列表不能吃掉整条 TouchBar、把旁边的条目挤掉。
 > 超出该宽度的会话靠左右拖动列表来查看。
 >
+> 容器还可以带一个自己的**左侧显示位**：配 `title` 出文字、配 `image` 出图标，
+> 它们显示在容器的最左边 —— 排在会话前面，展开后也仍然排在返回按钮前面，
+> 两个容器并排时靠它就能认出是哪一个。两个都配时图标在前、文字在后；
+> 都不配时显示位一点宽度都不占。
+>
+> 显示位的宽度按内容给足，**文字完整显示、不截断**。它的底色跟着条目自身的
+> `bordered`（半透明白底，与会话条同款；关掉则完全透明）和 `background`
+> （直接指定底色，配了底色就等于有边框）。
+>
+> `rightMargin` 是容器右侧留出来的间隙，默认 8 —— 两个容器并排时不会挤在一起；
+> 写 0 关闭。
+>
 > 脚本必须在 stdout 打印**一个 JSON 数组**，每个会话一个对象，按启动顺序排列。
 > 每个对象都必须带 `id`，否则条目无法匹配、会乱跳。`project`、`status` 和 `age` 必填，
 > `detail` 与 `kind` 可选 —— 各字段含义见 [`agentStatus`](#agentstatus)。
@@ -578,6 +590,9 @@ cp Resources/CodexPreset.json ~/Library/Application\ Support/MTMR/items.json
   "type": "agentStatusList",
   "itemWidth": 220, // 可选。每个子项的固定宽度。省略则各子项按自身内容自适应
   "width": 480, // 可选。展开态的总宽上限，避免列表挤掉旁边的条目
+  "rightMargin": 8, // 可选。容器右侧留白。默认 8，写 0 关闭
+  "title": "Codex", // 可选。容器左侧显示位里的文字
+  "image": { "systemName": "terminal" }, // 可选。左侧显示位里的图标，排在文字前面
   "refreshInterval": 5, // 可选。轮询间隔（秒）。默认 5
   "compactCount": 2, // 可选。折叠态直接显示几个，其余折进 +N 徽标。默认 2
   "bordered": true, // 可选。默认 true

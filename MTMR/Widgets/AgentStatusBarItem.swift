@@ -223,7 +223,9 @@ class AgentStatusBarItem: NSCustomTouchBarItem, Widget {
         }
     }
 
-    private func styled(_ text: String, alignment: NSTextAlignment, color: NSColor) -> NSAttributedString {
+    /// 文字样式。容器（agentStatusList）的左侧显示位复用同一份 —— 同一行里
+    /// 两套基线会让两边的字对不齐，样式必须只有一处。
+    static func styled(_ text: String, alignment: NSTextAlignment, color: NSColor) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
         return NSAttributedString(string: text, attributes: [
@@ -248,7 +250,7 @@ class AgentStatusBarItem: NSCustomTouchBarItem, Widget {
         label.usesSingleLineMode = true
         label.maximumNumberOfLines = 1
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.attributedStringValue = styled("", alignment: alignment, color: .white)
+        label.attributedStringValue = Self.styled("", alignment: alignment, color: .white)
     }
 
     /// 左段：吸收全部余量。项目名固定从名称开头显示，超出可视宽度由 clipView 直接裁切。
@@ -376,9 +378,9 @@ class AgentStatusBarItem: NSCustomTouchBarItem, Widget {
     }
 
     private func render() {
-        projectLabel.attributedStringValue = styled(project, alignment: .left, color: .white)
-        statusLabel.attributedStringValue = styled(status, alignment: .center, color: statusColor)
-        ageLabel.attributedStringValue = styled(age, alignment: .center, color: .white)
+        projectLabel.attributedStringValue = Self.styled(project, alignment: .left, color: .white)
+        statusLabel.attributedStringValue = Self.styled(status, alignment: .center, color: statusColor)
+        ageLabel.attributedStringValue = Self.styled(age, alignment: .center, color: .white)
 
         // 两段宽度跟着内容走，变化后项目段拿到的余量随之改变
         statusWidthConstraint?.constant = measuredWidth(of: statusLabel) + 2 * AgentStatusBarItem.segmentPadding

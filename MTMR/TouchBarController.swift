@@ -591,6 +591,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         if case let .background(color)? = item.additionalParameters[.background], let item = barItem as? CustomButtonTouchBarItem {
             item.backgroundColor = color
         }
+        if case let .background(color)? = item.additionalParameters[.background], let listItem = barItem as? AgentStatusListBarItem {
+            // 容器自身的背景色只作用于左侧显示位 —— 子组件是 agentStatus，没有背景色概念
+            listItem.applyBackgroundColor(color)
+        }
         if case let .width(value)? = item.additionalParameters[.width] {
             // agentStatus 与 agentStatusList 各自持有一条宽度约束（需在「无数据→0」与
             // 「有数据→width」间切换），不能走 CanSetWidth —— 那条路径只会再叠加一条，
@@ -607,6 +611,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             // 只有容器认这个键：width 管容器总宽上限，itemWidth 管每个子组件的固定宽度
             listItem.applyItemWidth(value)
         }
+        if case let .rightMargin(value)? = item.additionalParameters[.rightMargin], let listItem = barItem as? AgentStatusListBarItem {
+            // 只有容器认这个键：容器右侧留白，多个容器并排时彼此隔开
+            listItem.applyRightMargin(value)
+        }
         if case let .image(source)? = item.additionalParameters[.image], let item = barItem as? CustomButtonTouchBarItem {
             item.image = source.image
         }
@@ -619,6 +627,19 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             } else if let item = barItem as? CustomButtonTouchBarItem {
                 item.title = value
             }
+        }
+        if let listItem = barItem as? AgentStatusListBarItem {
+            // 容器的左侧显示位：title 与 image 都配时图标在前、文字在后。
+            // 容器不是按钮，没有 NSButton 可塞，图标与文字只能自己画。
+            var listTitle: String?
+            var listImage: NSImage?
+            if case let .title(value)? = item.additionalParameters[.title] {
+                listTitle = value
+            }
+            if case let .image(source)? = item.additionalParameters[.image] {
+                listImage = source.image
+            }
+            listItem.applyLeftSlot(title: listTitle, image: listImage)
         }
         return barItem
     }

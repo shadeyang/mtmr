@@ -208,4 +208,82 @@ class ParseConfig: XCTestCase {
             XCTFail()
         }
     }
+
+    /// rightMargin 是容器右侧留白，与 width（展开态上限）、itemWidth（子组件宽度）
+    /// 互不干扰 —— 三个键同时出现时必须各自解出各自的值
+    func testAgentStatusListRightMargin() {
+        let fixture = """
+            [  { "type": "agentStatusList", "rightMargin": 16, "itemWidth": 220, "width": 480 } ]
+        """.data(using: .utf8)!
+        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: fixture)
+        guard case .rightMargin(16)? = result?.first?.additionalParameters[.rightMargin] else {
+            XCTFail()
+            return
+        }
+        guard case .itemWidth(220)? = result?.first?.additionalParameters[.itemWidth] else {
+            XCTFail()
+            return
+        }
+        guard case .width(480)? = result?.first?.additionalParameters[.width] else {
+            XCTFail()
+            return
+        }
+    }
+
+    /// rightMargin 必须可缺省：不写时解码不抛错，且该参数不存在（用默认留白）
+    func testAgentStatusListWithoutRightMargin() {
+        let fixture = """
+            [  { "type": "agentStatusList", "source": { "inline": "x.sh --json-all" } } ]
+        """.data(using: .utf8)!
+        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: fixture)
+        guard case .agentStatusList? = result?.first?.type else {
+            XCTFail()
+            return
+        }
+        if case .rightMargin? = result?.first?.additionalParameters[.rightMargin] {
+            XCTFail()
+        }
+    }
+
+    /// 左侧显示位的内容：title 与 image 都要能解出来，两个同时出现时互不覆盖
+    func testAgentStatusListLeftSlotTitleAndImage() {
+        let fixture = """
+            [  { "type": "agentStatusList", "title": "Codex", "image": { "systemName": "terminal" } } ]
+        """.data(using: .utf8)!
+        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: fixture)
+        guard case let .title(value)? = result?.first?.additionalParameters[.title] else {
+            XCTFail()
+            return
+        }
+        XCTAssertEqual(value, "Codex")
+        guard case let .image(source)? = result?.first?.additionalParameters[.image] else {
+            XCTFail()
+            return
+        }
+        XCTAssertNotNil(source.image)
+    }
+
+    /// 左侧显示位的外观：bordered 与 background 要能跟 title / image 同时解出来，
+    /// 四个键互不覆盖（显示位按 bordered / background 决定自己的底色）
+    func testAgentStatusListLeftSlotStyleParameters() {
+        let fixture = """
+            [  { "type": "agentStatusList", "title": "Codex", "image": { "systemName": "terminal" }, "bordered": false, "background": "#334455" } ]
+        """.data(using: .utf8)!
+        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: fixture)
+        guard case let .title(value)? = result?.first?.additionalParameters[.title] else {
+            XCTFail()
+            return
+        }
+        XCTAssertEqual(value, "Codex")
+        guard case let .bordered(bordered)? = result?.first?.additionalParameters[.bordered] else {
+            XCTFail()
+            return
+        }
+        XCTAssertFalse(bordered)
+        guard case let .background(color)? = result?.first?.additionalParameters[.background] else {
+            XCTFail()
+            return
+        }
+        XCTAssertNotNil(color)
+    }
 }

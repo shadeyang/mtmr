@@ -591,6 +591,19 @@ A group can also be closed with this button:
 > whole TouchBar and squeeze the items next to it. Sessions beyond that width are reached by dragging
 > the list sideways.
 >
+> The container can carry its own **left display slot**: set `title` for a text label and/or `image`
+> for an icon and they show up at the very left of the container — in front of the sessions, and
+> still in front of the back button when the list is expanded, so with two containers on the bar the
+> slot is what tells them apart. Both set means icon first, then the text; neither set means the
+> slot takes no space at all.
+>
+> The slot is sized to its content — the text is shown in full and never truncated. Its background
+> follows the item's own `bordered` (a translucent white pill like the session chips, or fully
+> transparent) and `background` (an explicit colour, which implies a border).
+>
+> `rightMargin` is the gap kept on the right of the container. It defaults to 8, which keeps two
+> containers side by side from running into each other; set it to 0 to turn it off.
+>
 > The script must print **one JSON array** on stdout, one object per session, in start order. Every
 > object needs an `id`; without it the entries cannot be matched and will jump around. `project`,
 > `status` and `age` are required, `detail` and `kind` optional — see [`agentStatus`](#agentstatus) for
@@ -601,6 +614,9 @@ A group can also be closed with this button:
   "type": "agentStatusList",
   "itemWidth": 220, // Optional. Fixed width of every child. Omit to let each child size to its own content
   "width": 480, // Optional. Upper bound for the expanded view, so the list does not squeeze its neighbours
+  "rightMargin": 8, // Optional. Gap kept on the right of the container. Default 8, 0 turns it off
+  "title": "Codex", // Optional. Text shown in the container's left display slot
+  "image": { "systemName": "terminal" }, // Optional. Icon shown in the left display slot, before the text
   "refreshInterval": 5, // Optional. Seconds between polls. Default 5
   "compactCount": 2, // Optional. How many to show before collapsing behind the +N badge. Default 2
   "bordered": true, // Optional. Default true

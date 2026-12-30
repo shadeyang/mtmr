@@ -650,6 +650,8 @@ enum GeneralParameter {
     case width(_: CGFloat)
     /// agentStatusList 专用：每个子组件的固定宽度。语义与 `width` 无关，不要混用
     case itemWidth(_: CGFloat)
+    /// agentStatusList 专用：容器右侧留白。多个容器并排时彼此之间才有可见的间隙
+    case rightMargin(_: CGFloat)
     case image(source: SourceProtocol)
     case align(_: Align)
     case bordered(_: Bool)
@@ -664,6 +666,7 @@ struct GeneralParameters: Decodable {
     enum CodingKeys: String, CodingKey {
         case width
         case itemWidth
+        case rightMargin
         case image
         case align
         case bordered
@@ -682,6 +685,10 @@ struct GeneralParameters: Decodable {
 
         if let value = try container.decodeIfPresent(CGFloat.self, forKey: .itemWidth) {
             result[.itemWidth] = .itemWidth(value)
+        }
+
+        if let value = try container.decodeIfPresent(CGFloat.self, forKey: .rightMargin) {
+            result[.rightMargin] = .rightMargin(value)
         }
 
         if let imageSource = try container.decodeIfPresent(Source.self, forKey: .image) {
